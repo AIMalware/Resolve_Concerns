@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useGrievanceStore } from "../store/grievanceStore";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
-import { Send, Loader2, ArrowLeft } from "lucide-react";
+import axiosInstance from "../lib/axios";
+import { Send, Loader2, ArrowLeft, Sparkles } from "lucide-react";
 import { Paperclip, X } from "lucide-react";
 
 const GrievanceForm = () => {
@@ -11,6 +12,9 @@ const GrievanceForm = () => {
   const { createGrievance, isLoading } = useGrievanceStore();
 
   const [file, setFile] = useState(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [aiSuggested, setAiSuggested] = useState(false);
+  const [analysisError, setAnalysisError] = useState(false);
   const [formData, setFormData] = useState({
     title: "",
     category: "Academic",
@@ -18,13 +22,37 @@ const GrievanceForm = () => {
     isAnonymous: false,
   });
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const selectedFile = e.target.files[0];
     if (selectedFile && selectedFile.size > 5 * 1024 * 1024) {
       alert("File size must be less than 5MB");
       return;
     }
     setFile(selectedFile);
+    setAiSuggested(false);
+    setAnalysisError(false);
+
+    if (selectedFile) {
+      setIsAnalyzing(true);
+      try {
+        const data = new FormData();
+        data.append("evidence", selectedFile);
+        const response = await axiosInstance.post("/grievances/analyze-image", data);
+        if (response.data.description) {
+          // Wrap in <p> so ReactQuill renders it properly
+          const htmlDescription = `<p>${response.data.description.replace(/\n/g, "</p><p>")}</p>`;
+          setFormData((prev) => ({ ...prev, description: htmlDescription }));
+          setAiSuggested(true);
+        } else {
+          setAnalysisError(true);
+        }
+      } catch (err) {
+        console.error("Image analysis error:", err);
+        setAnalysisError(true);
+      } finally {
+        setIsAnalyzing(false);
+      }
+    }
   };
 
   const handleSubmit = (e) => {
@@ -107,36 +135,10 @@ const GrievanceForm = () => {
             </select>
           </div>
 
-          {/* Rich Text Description */}
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700">
-              Description
-            </label>
-            <div className="h-64 mb-12">
-              {" "}
-              {/* Height wrapper for Quill */}
-              <ReactQuill
-                theme="snow"
-                value={formData.description}
-                onChange={(value) =>
-                  setFormData({ ...formData, description: value })
-                }
-                className="h-5/6"
-                modules={{
-                  toolbar: [
-                    [{ header: [1, 2, false] }],
-                    ["bold", "italic", "underline"],
-                    ["clean"],
-                  ],
-                }}
-              />
-            </div>
-          </div>
-
           {/* File Upload */}
-          <div className="space-y-2 mt-3">
+          <div className="space-y-2">
             <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              Evidence (Image)
+              Evidence (Image) {isAnalyzing && <span className="text-blue-500 animate-pulse text-xs ml-2">Analyzing Image...</span>}
             </label>
             <div className="flex items-center gap-4">
               <label className="cursor-pointer flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition text-sm text-gray-700">
@@ -155,7 +157,7 @@ const GrievanceForm = () => {
                   <span className="truncate max-w-xs">{file.name}</span>
                   <button
                     type="button"
-                    onClick={() => setFile(null)}
+                    onClick={() => { setFile(null); setAiSuggested(false); setAnalysisError(false); setFormData(prev => ({ ...prev, description: "" })); }}
                     className="text-blue-800 hover:text-red-600"
                   >
                     <X size={14} />
@@ -163,7 +165,61 @@ const GrievanceForm = () => {
                 </div>
               )}
             </div>
+            {analysisError && (
+              <div className="flex items-center gap-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300 text-xs rounded-lg px-3 py-2 mt-1">
+                <span>⚠️ AI analysis is temporarily unavailable (rate limit reached). Please write the description manually.</span>
+                <button type="button" onClick={() => setAnalysisError(false)} className="ml-auto text-amber-500 hover:text-amber-800"><X size={12} /></button>
+              </div>
+            )}
             <p className="text-xs text-gray-400">Max 5MB (JPG, PNG)</p>
+          </div>
+
+          {/* Rich Text Description */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
+              Description
+              {isAnalyzing && (
+                <span className="flex items-center gap-1 text-blue-500 animate-pulse text-xs">
+                  <Sparkles size={12} /> AI is analyzing your image...
+                </span>
+              )}
+            </label>
+
+            {aiSuggested && (
+              <div className="flex items-center justify-between bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-700 rounded-lg px-3 py-2">
+                <span className="flex items-center gap-2 text-xs text-blue-700 dark:text-blue-300 font-medium">
+                  <Sparkles size={13} />
+                  AI suggested description based on your image — feel free to edit it.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAiSuggested(false)}
+                  className="text-blue-400 hover:text-blue-700 ml-2"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            <div className="h-64 mb-12">
+              {/* Height wrapper for Quill */}
+              <ReactQuill
+                theme="snow"
+                value={formData.description}
+                onChange={(value) => {
+                  setFormData({ ...formData, description: value });
+                  setAiSuggested(false);
+                }}
+                className="h-5/6"
+                modules={{
+                  toolbar: [
+                    [{ header: [1, 2, false] }],
+                    ["bold", "italic", "underline"],
+                    ["clean"],
+                  ],
+                }}
+              />
+            </div>
           </div>
 
           {/* Anonymous Toggle */}

@@ -10,6 +10,11 @@ export const registerUser = async (req, res) => {
     // 1. Joi Validation
     const schema = Joi.object({
       name: Joi.string().min(3).required(),
+      username: Joi.when("role", {
+        is: "student",
+        then: Joi.string().alphanum().min(3).max(20).required(),
+        otherwise: Joi.string().alphanum().min(3).max(20).allow("").optional(),
+      }),
       email: Joi.string().email().required(),
       password: Joi.string().min(6).required(),
       role: Joi.string().valid("student", "admin", "officer"), // Optional, defaults to student
@@ -20,7 +25,7 @@ export const registerUser = async (req, res) => {
     if (error)
       return res.status(400).json({ message: error.details[0].message });
 
-    const { name, email, password, role, department } = req.body;
+    const { name, username, email, password, role, department } = req.body;
 
     // 2. Check if user exists
     const userExists = await User.findOne({ email });
@@ -28,20 +33,31 @@ export const registerUser = async (req, res) => {
       return res.status(400).json({ message: "🔴 User already exists." });
     }
 
+    if (username) {
+      const usernameExists = await User.findOne({ username });
+      if (usernameExists) {
+        return res.status(400).json({ message: "🔴 Username already taken." });
+      }
+    }
+
     // 3. Create User
-    const user = await User.create({
+    const userPayload = {
       name,
       email,
       password,
       role: role || "student",
       department,
-    });
+    };
+    if (username) userPayload.username = username;
+
+    const user = await User.create(userPayload);
 
     if (user) {
       generateToken(res, user._id); // Set cookie
       res.status(201).json({
         _id: user._id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
       });
@@ -68,6 +84,7 @@ export const loginUser = async (req, res) => {
       res.json({
         _id: user._id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
       });

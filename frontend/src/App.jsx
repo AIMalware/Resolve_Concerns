@@ -14,6 +14,7 @@ import Layout from "./components/Layout";
 import OfficerDashboard from "./pages/OfficerDashboard";
 import SingleGrievance from "./pages/SingleGrievance";
 import PublicFeed from "./pages/PublicFeed";
+import Leaderboard from "./pages/Leaderboard";
 
 function App() {
   const { authUser, checkAuth, isCheckingAuth } = useAuthStore();
@@ -122,6 +123,21 @@ function App() {
               </Layout>
             ) : (
               <Navigate to="/login" />
+            )
+          }
+        />
+
+        <Route
+          path="/leaderboard"
+          element={
+            !authUser ? (
+              <Navigate to="/login" />
+            ) : authUser.role !== "student" ? (
+              <Navigate to="/dashboard" />
+            ) : (
+              <Layout>
+                <Leaderboard />
+              </Layout>
             )
           }
         />

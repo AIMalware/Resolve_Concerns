@@ -1,8 +1,23 @@
 import Grievance from "../models/Grievance.js";
-import cloudinary from "../utils/cloudinary.js";
-import { analyzeGrievance } from "../utils/aiService.js";
+import { analyzeGrievance, analyzeImage } from "../utils/aiService.js";
+import fs from "fs";
 import { sendEmail } from "../utils/emailService.js";
 import User from "../models/User.js";
+
+// Helper function to calculate priority based on upvotes
+const calculatePriority = (upvotesCount) => {
+  if (upvotesCount > 6) return "High";
+  if (upvotesCount >= 4 && upvotesCount <= 6) return "Medium";
+  return "Low";
+};
+
+// Helper to add calculated priority to grievance response
+const addCalculatedPriority = (grievances) => {
+  return grievances.map((grievance) => ({
+    ...grievance.toObject ? grievance.toObject() : grievance,
+    priority: calculatePriority(grievance.upvotes.length),
+  }));
+};
 
 // @desc    Create a new grievance
 // @route   POST /grievances
@@ -14,20 +29,21 @@ export const createGrievance = async (req, res) => {
 
     let evidenceData = {};
 
-    // If a file is included, upload to Cloudinary
+    let aiImageDescription = null;
+
+    // If a file is included, store its local path
     if (req.file) {
-      // Convert buffer to base64 string for Cloudinary
-      const b64 = Buffer.from(req.file.buffer).toString("base64");
-      let dataURI = "data:" + req.file.mimetype + ";base64," + b64;
-
-      const uploadResponse = await cloudinary.uploader.upload(dataURI, {
-        folder: "campus-connect",
-      });
-
       evidenceData = {
-        public_id: uploadResponse.public_id,
-        url: uploadResponse.secure_url,
+        public_id: req.file.filename, // filename on disk
+        url: `/uploads/${req.file.filename}`, // publicly accessible URL via static serve
       };
+
+      try {
+        // AI Image Analysis
+        aiImageDescription = await analyzeImage(req.file.path, req.file.mimetype);
+      } catch (err) {
+        console.log("Image analysis failed", err);
+      }
     }
 
     // --- AI ANALYSIS START ---
@@ -53,6 +69,7 @@ export const createGrievance = async (req, res) => {
       evidence: evidenceData,
       priority: aiResult.priority,
       aiSummary: aiResult.summary,
+      aiImageDescription: aiImageDescription,
     });
 
     // Get student details to send email
@@ -101,7 +118,8 @@ export const getMyGrievances = async (req, res) => {
 export const getAllGrievances = async (req, res) => {
   try {
     let query = Grievance.find({})
-      .populate("student", "name email department")
+      .populate("student", "name username email department")
+      .populate("comments.user comments.replies.user", "name username role")
       .sort({ createdAt: -1 });
 
     // SECURITY: If the user is a Student, hide internal notes
@@ -110,7 +128,8 @@ export const getAllGrievances = async (req, res) => {
     }
 
     const grievances = await query;
-    res.json(grievances);
+    const grievancesWithPriority = addCalculatedPriority(grievances);
+    res.json(grievancesWithPriority);
   } catch (error) {
     res.status(500).json({ message: "🔴 Server Error." });
   }
@@ -121,9 +140,9 @@ export const getAllGrievances = async (req, res) => {
 // @access  Private
 export const getSingleGrievance = async (req, res) => {
   try {
-    let query = Grievance.findById(req.params.id)
-      .populate("student", "name email")
-      .populate("comments.user", "name role");
+  let query = Grievance.findById(req.params.id)
+      .populate("student", "name username email")
+      .populate("comments.user comments.replies.user", "name username role");
 
     // Security: If student, DO NOT return Internal Notes
     if (req.user.role === "student") {
@@ -135,15 +154,13 @@ export const getSingleGrievance = async (req, res) => {
     if (!grievance)
       return res.status(404).json({ message: "🔴 Grievance not found." });
 
-    // Security: Ensure student only sees THEIR own grievance
-    if (
-      req.user.role === "student" &&
-      grievance.student._id.toString() !== req.user._id.toString()
-    ) {
-      return res.status(403).json({ message: "🔴 Not Authorized." });
-    }
+    // Add calculated priority based on upvotes
+    const grievanceWithPriority = {
+      ...grievance.toObject(),
+      priority: calculatePriority(grievance.upvotes.length),
+    };
 
-    res.json(grievance);
+    res.json(grievanceWithPriority);
   } catch (error) {
     res.status(500).json({ message: "🔴 Server Error." });
   }
@@ -154,30 +171,94 @@ export const getSingleGrievance = async (req, res) => {
 // @access  Private
 export const addComment = async (req, res) => {
   try {
-    const { text } = req.body;
+    const { text, parentCommentId } = req.body;
     const grievance = await Grievance.findById(req.params.id);
 
     if (!grievance)
       return res.status(404).json({ message: "🔴 Grievance not found." });
 
-    // Create Comment
-    const comment = {
-      user: req.user._id,
-      text,
-    };
+    if (parentCommentId) {
+      const parentComment = grievance.comments.id(parentCommentId);
+      if (!parentComment)
+        return res.status(404).json({ message: "🔴 Parent comment not found." });
 
-    grievance.comments.push(comment);
+      parentComment.replies.push({
+        user: req.user._id,
+        text,
+      });
+    } else {
+      grievance.comments.push({
+        user: req.user._id,
+        text,
+      });
+    }
+
     await grievance.save();
 
-    // Return the specific new comment with populated user (for instant UI update)
-    // In a real app, we might just return the whole grievance, but this is efficient
     const updatedGrievance = await Grievance.findById(req.params.id).populate(
-      "comments.user",
+      "comments.user comments.replies.user",
       "name role"
     );
 
     res.json(updatedGrievance.comments);
   } catch (error) {
+    res.status(500).json({ message: "🔴 Server Error." });
+  }
+};
+
+// @desc    Delete a comment or reply
+// @route   DELETE /grievances/:id/comment
+// @access  Private
+export const deleteComment = async (req, res) => {
+  try {
+    const commentId = req.params.commentId || req.body.commentId;
+    const replyId = req.params.replyId || req.body.replyId;
+    const grievance = await Grievance.findById(req.params.id);
+
+    if (!grievance)
+      return res.status(404).json({ message: "🔴 Grievance not found." });
+
+    if (!commentId)
+      return res.status(400).json({ message: "🔴 commentId is required." });
+
+    const comment = grievance.comments.id(commentId);
+    if (!comment)
+      return res.status(404).json({ message: "🔴 Comment not found." });
+
+    const isOwner = comment.user.toString() === req.user._id.toString();
+    const isAdmin = ["admin", "officer"].includes(req.user.role);
+
+    if (replyId) {
+      const reply = comment.replies.id(replyId);
+      if (!reply)
+        return res.status(404).json({ message: "🔴 Reply not found." });
+
+      const isReplyOwner = reply.user.toString() === req.user._id.toString();
+      if (!isReplyOwner && !isAdmin)
+        return res.status(403).json({ message: "🔴 Not authorized to delete this reply." });
+
+      comment.replies = comment.replies.filter(
+        (reply) => reply._id.toString() !== replyId
+      );
+    } else {
+      if (!isOwner && !isAdmin)
+        return res.status(403).json({ message: "🔴 Not authorized to delete this comment." });
+
+      grievance.comments = grievance.comments.filter(
+        (item) => item._id.toString() !== commentId
+      );
+    }
+
+    await grievance.save();
+
+    const updatedGrievance = await Grievance.findById(req.params.id).populate(
+      "comments.user comments.replies.user",
+      "name role"
+    );
+
+    res.json(updatedGrievance.comments);
+  } catch (error) {
+    console.error("Delete comment error:", error);
     res.status(500).json({ message: "🔴 Server Error." });
   }
 };
@@ -241,19 +322,137 @@ export const toggleUpvote = async (req, res) => {
     }
 
     // Check if already upvoted
-    const index = grievance.upvotes.indexOf(req.user._id);
+    const upIndex = grievance.upvotes.indexOf(req.user._id);
 
-    if (index === -1) {
+    if (upIndex === -1) {
       // Not upvoted yet -> Add upvote
       grievance.upvotes.push(req.user._id);
+      // Remove from downvotes if exists
+      const downIndex = grievance.downvotes.indexOf(req.user._id);
+      if (downIndex !== -1) grievance.downvotes.splice(downIndex, 1);
     } else {
       // Already upvoted -> Remove upvote (Toggle off)
-      grievance.upvotes.splice(index, 1);
+      grievance.upvotes.splice(upIndex, 1);
     }
 
     await grievance.save();
-    res.json(grievance.upvotes);
+    res.json({
+      upvotes: grievance.upvotes,
+      downvotes: grievance.downvotes,
+      priority: calculatePriority(grievance.upvotes.length),
+    });
   } catch (error) {
     res.status(500).json({ message: "🔴 Server Error." });
+  }
+};
+
+// @desc    Downvote/Undo Downvote a Grievance
+// @route   PUT /grievances/:id/downvote
+// @access  Private (Student Only)
+export const toggleDownvote = async (req, res) => {
+  try {
+    const grievance = await Grievance.findById(req.params.id);
+
+    if (!grievance) {
+      return res.status(404).json({ message: "🔴 Grievance not found." });
+    }
+
+    // Check if already downvoted
+    const downIndex = grievance.downvotes.indexOf(req.user._id);
+
+    if (downIndex === -1) {
+      // Not downvoted yet -> Add downvote
+      grievance.downvotes.push(req.user._id);
+      // Remove from upvotes if exists
+      const upIndex = grievance.upvotes.indexOf(req.user._id);
+      if (upIndex !== -1) grievance.upvotes.splice(upIndex, 1);
+    } else {
+      // Already downvoted -> Remove downvote (Toggle off)
+      grievance.downvotes.splice(downIndex, 1);
+    }
+
+    await grievance.save();
+    res.json({
+      upvotes: grievance.upvotes,
+      downvotes: grievance.downvotes,
+      priority: calculatePriority(grievance.upvotes.length),
+    });
+  } catch (error) {
+    res.status(500).json({ message: "🔴 Server Error." });
+  }
+};
+
+// @desc    Get Leaderboard based on grievance reports, upvotes, and downvotes
+// @route   GET /grievances/leaderboard
+// @access  Private
+export const getLeaderboard = async (req, res) => {
+  try {
+    const leaderboard = await Grievance.aggregate([
+      {
+        $group: {
+          _id: "$student",
+          grievanceCount: { $sum: 1 },
+          totalUpvotes: { $sum: { $size: "$upvotes" } },
+          totalDownvotes: { $sum: { $size: "$downvotes" } },
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          grievanceCount: 1,
+          totalUpvotes: 1,
+          totalDownvotes: 1,
+          score: {
+            $subtract: ["$totalUpvotes", "$totalDownvotes"],
+          },
+        },
+      },
+      { $sort: { score: -1 } },
+      // Shows all users ranked by score (no limit)
+      {
+        $lookup: {
+          from: "users",
+          localField: "_id",
+          foreignField: "_id",
+          as: "user",
+        },
+      },
+      { $unwind: "$user" },
+      {
+        $project: {
+          username: "$user.username",
+          name: "$user.name",
+          score: 1,
+          grievanceCount: 1,
+          totalUpvotes: 1,
+          totalDownvotes: 1,
+        },
+      },
+    ]);
+
+    res.json(leaderboard);
+  } catch (error) {
+    console.error("Error fetching leaderboard:", error);
+    res.status(500).json({ message: "🔴 Server Error." });
+  }
+};
+
+// @desc    Analyze uploaded image on the fly
+// @route   POST /grievances/analyze-image
+// @access  Private (Student)
+export const analyzeUploadedImage = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: "No image provided" });
+    }
+    const aiImageDescription = await analyzeImage(req.file.path, req.file.mimetype);
+    
+    // Delete the temporary file used for analysis to save space
+    fs.unlinkSync(req.file.path);
+    
+    res.json({ description: aiImageDescription });
+  } catch (error) {
+    console.error("Error analyzing uploaded image:", error);
+    res.status(500).json({ message: "Server Error" });
   }
 };

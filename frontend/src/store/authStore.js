@@ -16,7 +16,9 @@ export const useAuthStore = create((set) => ({
       set({ authUser: res.data });
       toast.success("✅ Account created successfully!!");
     } catch (error) {
-      toast.error(error.response?.data?.message || "❌ Signup failed.");
+      const message =
+        error.response?.data?.message || error.message || "❌ Signup failed.";
+      toast.error(message);
     } finally {
       set({ isSigningUp: false });
     }

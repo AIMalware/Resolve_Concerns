@@ -25,7 +25,14 @@ const grievanceSchema = new mongoose.Schema(
       default: "Medium",
     },
     aiSummary: { type: String }, // The 1-sentence summary
+    aiImageDescription: { type: String }, // 3-4 line analysis of uploaded evidence
     upvotes: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+    downvotes: [
       {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
@@ -46,6 +53,17 @@ const grievanceSchema = new mongoose.Schema(
         },
         text: { type: String, required: true },
         createdAt: { type: Date, default: Date.now },
+        replies: [
+          {
+            user: {
+              type: mongoose.Schema.Types.ObjectId,
+              ref: "User",
+              required: true,
+            },
+            text: { type: String, required: true },
+            createdAt: { type: Date, default: Date.now },
+          },
+        ],
       },
     ],
 

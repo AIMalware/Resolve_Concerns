@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useGrievanceStore } from "../store/grievanceStore";
 import { useAuthStore } from "../store/authStore";
-import { ArrowLeft, Send, Clock, User, Shield, Lock } from "lucide-react";
+import { ArrowLeft, Send, Clock, User, Shield, Lock, Bot } from "lucide-react";
 import ReactQuill from "react-quill-new";
 
 const SingleGrievance = () => {
@@ -12,12 +12,10 @@ const SingleGrievance = () => {
   const {
     selectedGrievance,
     getGrievanceById,
-    addComment,
     updateStatus,
     isLoading,
   } = useGrievanceStore();
 
-  const [commentText, setCommentText] = useState("");
   const [status, setStatus] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
 
@@ -38,18 +36,11 @@ const SingleGrievance = () => {
     updateStatus(id, status, internalNotes);
   };
 
-  const handleCommentSubmit = (e) => {
-    e.preventDefault();
-    if (!commentText.trim()) return;
-    addComment(id, commentText);
-    setCommentText("");
-  };
-
   if (isLoading || !selectedGrievance)
     return <div className="p-10 text-center dark:text-white">Loading...</div>;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <button
         onClick={() => navigate("/")}
@@ -61,19 +52,21 @@ const SingleGrievance = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* LEFT COLUMN: The Issue Details */}
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 transition-colors">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-10 transition-colors">
             <div className="flex justify-between items-start mb-4">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+              <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
                 {selectedGrievance.title}
               </h1>
               <span
-                className={`px-3 py-1 rounded-full text-sm font-medium 
+                className={`px-4 py-1.5 rounded-full text-base font-medium 
                 ${
                   selectedGrievance.status === "Resolved"
                     ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
                     : selectedGrievance.status === "Pending"
+                    ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
+                    : selectedGrievance.status === "In Progress"
                     ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300"
-                    : "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
+                    : "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300"
                 }`}
               >
                 {selectedGrievance.status}
@@ -92,16 +85,16 @@ const SingleGrievance = () => {
               </div>
             )}
 
-            <div className="flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400 mb-6 pb-6 border-b border-gray-100 dark:border-gray-700">
+            <div className="flex items-center gap-4 text-base text-gray-500 dark:text-gray-400 mb-6 pb-6 border-b border-gray-100 dark:border-gray-700">
               <div className="flex items-center gap-1">
                 <Clock size={16} />
                 {new Date(selectedGrievance.createdAt).toLocaleDateString()}
               </div>
-              <div className="flex items-center gap-1">
-                <User size={16} />
-                {selectedGrievance.isAnonymous
-                  ? "Anonymous Student"
-                  : selectedGrievance.student?.name}
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1">
+                  <User size={16} />
+                  Anonymous
+                </div>
               </div>
               <div className="bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded text-gray-700 dark:text-gray-300">
                 {selectedGrievance.category}
@@ -109,8 +102,9 @@ const SingleGrievance = () => {
             </div>
 
             {/* Description (Read Only) */}
-            <div className="prose max-w-none text-gray-800 dark:text-gray-200 dark:prose-invert">
+            <div className="prose max-w-none text-gray-800 dark:text-gray-200 dark:prose-invert overflow-hidden break-words">
               <div
+                style={{ wordBreak: "break-word", overflowWrap: "break-word" }}
                 dangerouslySetInnerHTML={{
                   __html: selectedGrievance.description,
                 }}
@@ -120,89 +114,37 @@ const SingleGrievance = () => {
             {/* Evidence Image */}
             {selectedGrievance.evidence?.url && (
               <div className="mt-6">
-                <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+                <h3 className="text-base font-semibold text-gray-700 dark:text-gray-300 mb-3">
                   Attached Evidence
                 </h3>
-                <div className="relative h-64 w-full sm:w-96 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
-                  <img
-                    src={selectedGrievance.evidence.url}
-                    alt="Grievance Evidence"
-                    className="w-full h-full object-contain"
-                  />
+                <div className="flex justify-center">
+                  <div className="relative h-96 w-full rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+                    <img
+                      src={`${import.meta.env.VITE_API_URL || "http://localhost:5000"}${selectedGrievance.evidence.url}`}
+                      alt="Grievance Evidence"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
                 </div>
+                {selectedGrievance.aiImageDescription && (
+                  <div className="mt-4 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800 rounded-lg">
+                    <h4 className="text-base font-bold text-blue-900 dark:text-blue-100 flex items-center gap-2 mb-2">
+                      <Bot size={18} /> AI Image Analysis
+                    </h4>
+                    <p className="text-base text-blue-800 dark:text-blue-200 leading-relaxed">
+                      {selectedGrievance.aiImageDescription}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
-          </div>
-
-          {/* Discussion Thread */}
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 transition-colors">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-              Discussion
-            </h3>
-
-            <div className="space-y-4 mb-6 max-h-96 overflow-y-auto">
-              {selectedGrievance.comments?.length === 0 && (
-                <p className="text-gray-400 text-center italic">
-                  No comments yet.
-                </p>
-              )}
-              {selectedGrievance.comments?.map((comment, index) => (
-                <div
-                  key={index}
-                  className={`flex gap-3 ${
-                    comment.user._id === authUser._id ? "flex-row-reverse" : ""
-                  }`}
-                >
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0
-                    ${
-                      comment.user.role === "student"
-                        ? "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300"
-                        : "bg-purple-100 text-purple-600 dark:bg-purple-900/50 dark:text-purple-300"
-                    }`}
-                  >
-                    {comment.user.name[0]}
-                  </div>
-                  <div
-                    className={`max-w-[80%] rounded-2xl p-3 text-sm
-                    ${
-                      comment.user._id === authUser._id
-                        ? "bg-blue-600 text-white rounded-tr-none"
-                        : "bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-tl-none"
-                    }`}
-                  >
-                    <p className="font-bold text-xs opacity-75 mb-1">
-                      {comment.user.name} ({comment.user.role})
-                    </p>
-                    <p>{comment.text}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Reply Input */}
-            <form onSubmit={handleCommentSubmit} className="relative">
-              <input
-                type="text"
-                className="w-full pl-4 pr-12 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-gray-900 dark:text-white"
-                placeholder="Type your reply..."
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-              />
-              <button
-                type="submit"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
-              >
-                <Send size={16} />
-              </button>
-            </form>
           </div>
         </div>
 
         {/* RIGHT COLUMN: Action Panel (Officer Only) */}
         {isOfficer && (
           <div className="space-y-6">
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 transition-colors">
+            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-8 transition-colors">
               <div className="flex items-center gap-2 mb-4 text-purple-700 dark:text-purple-400 font-semibold">
                 <Shield size={20} />
                 Officer Actions
@@ -210,11 +152,11 @@ const SingleGrievance = () => {
 
               {/* Status Updater */}
               <div className="space-y-3 mb-6">
-                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                <label className="text-base font-semibold text-gray-700 dark:text-gray-300">
                   Update Status
                 </label>
                 <select
-                  className="w-full p-2.5 border border-gray-300 dark:border-gray-600 rounded-lg outline-none focus:ring-2 focus:ring-purple-500 bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
+                  className="w-full p-3.5 text-base border border-gray-300 dark:border-gray-600 rounded-lg outline-none focus:ring-2 focus:ring-purple-500 bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
                 >
@@ -228,13 +170,13 @@ const SingleGrievance = () => {
               {/* Internal Notes */}
               <div className="space-y-3 mb-6">
                 <div className="flex items-center gap-2">
-                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <label className="text-base font-semibold text-gray-700 dark:text-gray-300">
                     Internal Notes
                   </label>
                   <Lock size={12} className="text-gray-400" />
                 </div>
                 <textarea
-                  className="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-lg h-32 text-sm outline-none focus:ring-2 focus:ring-purple-500 resize-none bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
+                  className="w-full p-3.5 border border-gray-300 dark:border-gray-600 rounded-lg h-48 text-base outline-none focus:ring-2 focus:ring-purple-500 resize-none bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                   placeholder="Private notes for other officers..."
                   value={internalNotes}
                   onChange={(e) => setInternalNotes(e.target.value)}
@@ -246,7 +188,7 @@ const SingleGrievance = () => {
 
               <button
                 onClick={handleStatusUpdate}
-                className="w-full bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2.5 rounded-lg transition"
+                className="w-full bg-purple-600 hover:bg-purple-700 text-white text-lg font-semibold py-4 rounded-lg transition"
               >
                 Save Changes
               </button>

@@ -1,15 +1,18 @@
+import "dotenv/config"; // ✅ Must be FIRST — loads .env before any other imports run
 import express from "express";
-import dotenv from "dotenv";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import path from "path";
+import { fileURLToPath } from "url";
 import authRoutes from "./routes/authRoutes.js";
 import grievanceRoutes from "./routes/grievanceRoutes.js";
+import opportunityRoutes from "./routes/opportunityRoutes.js";
 
 // Import DB connection
 import { connectDB } from "./config/db.js";
 
-// Load env vars
-dotenv.config();
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Initialize App
 const app = express();
@@ -24,9 +27,17 @@ app.use(cookieParser()); // Parse cookies
 
 // Define which origins are allowed to talk to your API
 const allowedOrigins = [
-  "http://localhost:5173", // For local development
-  "https://resolve-concerns.vercel.app", // Your production frontend
-  process.env.CLIENT_URL, // Ensure your env var is also covered
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://localhost:5175",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174",
+  "http://127.0.0.1:5175",
+  "http://[::1]:5173",
+  "http://[::1]:5174",
+  "http://[::1]:5175",
+  "https://resolve-concerns.vercel.app",
+  process.env.CLIENT_URL,
 ];
 
 // CORS Configuration
@@ -48,6 +59,9 @@ app.use(
   })
 );
 
+// Serve uploaded evidence images as static files
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
 // Basic Route for Testing
 app.get("/", (req, res) => {
   res.json({ message: "🚀 API is running..." });
@@ -55,6 +69,7 @@ app.get("/", (req, res) => {
 
 app.use("/auth", authRoutes);
 app.use("/grievances", grievanceRoutes);
+app.use("/opportunities", opportunityRoutes);
 
 // Start Server
 app.listen(PORT, () => {

@@ -8,6 +8,7 @@ import Logo from "../components/Logo";
 const SignupPage = () => {
   const [formData, setFormData] = useState({
     name: "",
+    username: "",
     email: "",
     password: "",
     role: "student",
@@ -17,7 +18,11 @@ const SignupPage = () => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    signup(formData);
+    const payload = { ...formData };
+    if (payload.role !== "student") {
+      delete payload.username;
+    }
+    signup(payload);
   };
 
   return (
@@ -67,6 +72,30 @@ const SignupPage = () => {
                 />
               </div>
             </div>
+
+            {formData.role === "student" && (
+              <div>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 block mb-1">
+                  Username
+                </label>
+                <div className="relative">
+                  <User
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                    size={20}
+                  />
+                  <input
+                    type="text"
+                    required
+                    className="w-full pl-10 pr-4 py-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition text-gray-900 dark:text-white"
+                    placeholder="username123"
+                    value={formData.username}
+                    onChange={(e) =>
+                      setFormData({ ...formData, username: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="text-sm font-medium text-gray-700 dark:text-gray-300 block mb-1">
